@@ -295,7 +295,7 @@ online_boutique = {
 # client/locust_teastore.py. Every webui page checks the session with auth and
 # loads categories from persistence (-> db) and images from image; the registry
 # only does service discovery and is on no request path. Recommender and image
-# call persistence only at startup, not per request. checkout_confirm posts no
+# call persistence only at startup, not per request. checkout's confirmOrder posts no
 # order details, so TeaStore re-renders the order page instead of placing an
 # order (CartActionServlet.confirmOrder).
 teastore = {
@@ -313,7 +313,6 @@ teastore = {
         "by_service": [
             ["teastore-webui", "teastore-auth", "teastore-persistence", "teastore-image"],
             ["teastore-webui", "teastore-auth", "teastore-persistence", "teastore-image"],
-            ["teastore-webui", "teastore-auth", "teastore-persistence", "teastore-image"],
             [
                 "teastore-webui",
                 "teastore-auth",
@@ -335,13 +334,10 @@ teastore = {
                 "teastore-image",
                 "teastore-recommender",
             ],
-            ["teastore-webui", "teastore-auth", "teastore-persistence", "teastore-image"],
             ["teastore-webui", "teastore-auth", "teastore-persistence", "teastore-image"],
         ],
         "by_all_services": [
             # index
-            ["teastore-webui", "teastore-auth", "teastore-persistence", "teastore-image", "teastore-db"],
-            # login: auth checks the user in persistence, then redirects to index
             ["teastore-webui", "teastore-auth", "teastore-persistence", "teastore-image", "teastore-db"],
             # browseCategory
             ["teastore-webui", "teastore-auth", "teastore-persistence", "teastore-image", "teastore-db"],
@@ -374,18 +370,14 @@ teastore = {
             ],
             # checkout: redirects to the order page
             ["teastore-webui", "teastore-auth", "teastore-persistence", "teastore-image", "teastore-db"],
-            # checkout_confirm: no order details posted -> order page again
-            ["teastore-webui", "teastore-auth", "teastore-persistence", "teastore-image", "teastore-db"],
         ],
         "by_type": [
             "index",
-            "login",
             "browseCategory",
             "viewProduct",
             "addToCart",
             "viewCart",
             "checkout",
-            "checkout_confirm",
         ],
     },
     "frontend_service": "teastore-webui",
