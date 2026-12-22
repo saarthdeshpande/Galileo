@@ -8,8 +8,8 @@ fi
 
 APP=$1
 
-if [[ $APP != "social" && $APP != "reservation" ]]; then
-    echo "Unrecognized application: choose one of reservation/social"
+if [[ $APP != "social" && $APP != "reservation" && $APP != "boutique" && $APP != "teastore" ]]; then
+    echo "Unrecognized application: choose one of reservation/social/boutique/teastore"
     exit 1
 fi
 

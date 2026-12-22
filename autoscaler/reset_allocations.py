@@ -22,6 +22,10 @@ match app:
         appl_graph = appl_graphs.hotel_reservation
     case "social":
         appl_graph = appl_graphs.social_network
+    case "boutique":
+        appl_graph = appl_graphs.online_boutique
+    case "teastore":
+        appl_graph = appl_graphs.teastore
     case _:
         raise ValueError("Unrecognized application")
 

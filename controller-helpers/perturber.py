@@ -329,8 +329,8 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument(
         "--app",
-        help="Application to perturb (reservation or social)",
-        choices=["reservation", "social"],
+        help="Application to perturb (reservation, social, boutique or teastore)",
+        choices=["reservation", "social", "boutique", "teastore"],
         required=True,
     )
     parser.add_argument(
@@ -357,6 +357,10 @@ if __name__ == "__main__":
     compute_certs = args.compute_certs
     if args.app == "reservation":
         appl_graph = appl_graphs.hotel_reservation
+    elif args.app == "boutique":
+        appl_graph = appl_graphs.online_boutique
+    elif args.app == "teastore":
+        appl_graph = appl_graphs.teastore
     else:
         appl_graph = appl_graphs.social_network
 

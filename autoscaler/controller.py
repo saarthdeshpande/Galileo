@@ -94,6 +94,14 @@ match app:
             "user-service",
             "user-timeline-service",
         }
+    # As for reservation/social, target1 holds the stateless services and
+    # target2 the datastores. Provisional: not yet calibrated by measurement.
+    case "boutique":
+        appl_graph = appl_graphs.online_boutique
+        target1components = set(appl_graph["services"]) - {"redis-cart"}
+    case "teastore":
+        appl_graph = appl_graphs.teastore
+        target1components = set(appl_graph["services"]) - {"teastore-db"}
     case _:
         raise ValueError("Unsupported workload")
 

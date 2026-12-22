@@ -47,6 +47,10 @@ def verify_and_propose_autoscale_action(
     # Get the application graph of interest.
     if app == "reservation":
         appl_graph = appl_graphs.hotel_reservation
+    elif app == "boutique":
+        appl_graph = appl_graphs.online_boutique
+    elif app == "teastore":
+        appl_graph = appl_graphs.teastore
     else:
         appl_graph = appl_graphs.social_network
 
