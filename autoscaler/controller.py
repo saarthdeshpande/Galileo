@@ -38,6 +38,7 @@ parser.add_argument("--workload_ip", type=str, default="10.10.1.5")
 parser.add_argument("--reward_type", type=str, default="normalized")
 parser.add_argument("--delta", type=float, default=0.1)
 parser.add_argument("--eta", type=float, default=2)
+parser.add_argument("--duration", type=int, default=3600)  # seconds
 
 args = parser.parse_args()
 logs_path = args.logs_dir
@@ -171,11 +172,11 @@ last_log_time = curr_time
 total_requests = [0] * num_types
 total_violations = [0] * num_types
 
-# Run for an hour (since the workload is for an hour).
+# Run for as long as the workload (an hour by default).
 if use_certificates:
     print(f"Starting the galileo controller with reward type: {args.reward_type}")
 
-while curr_time - start_time < 3600:
+while curr_time - start_time < args.duration:
     # Perform the action and invoke the controller again.
     print("Action: ", updates)
 

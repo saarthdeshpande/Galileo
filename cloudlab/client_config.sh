@@ -59,7 +59,7 @@ for i in "${!HOSTS[@]}"; do
     sudo apt install -y clang llvm gcc-multilib libelf-dev libpcap-dev libssl-dev build-essential &&
     
     pushd scripts/deployment &&
-    cp -r /proj/wisr-PG0/galileo/traces . &&
+    { cp -r /proj/wisr-PG0/galileo/traces . || true; } &&
     popd &&
 
     curl https://bootstrap.pypa.io/pip/3.6/get-pip.py -o get-pip.py &&

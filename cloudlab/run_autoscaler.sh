@@ -3,7 +3,7 @@
 # $1: experiment name
 # $2: experiment type (galileo-norm/galileo-scaled/autothrottle/atplusplus)
 # $3: application (reservation/social)
-# $4: workload
+# $4: workload (rps3..rps7, fixed_<rate>, or alibaba: boutique/teastore/social replay their own CSVs)
 # $5: delta (change in environment)
 # $6: eta (regulate weight of certificate cost)
 # $7: results directory
@@ -72,7 +72,7 @@ if [[ $EXP_TYPE == *"galileo"* ]]; then
     rm -rf ~/logs/* &&
     python reset_allocations.py --app ${APP} &&
     sleep 60 &&
-    python controller.py --logs_dir ~/logs/ --app ${APP} --workload ${WORKLOAD} --cert_type gradient --delta ${DELTA} --eta ${ETA} --reward_type ${REWARD_TYPE} ${USE_SHIELD} > ~/out/controller.out 2>&1
+    python controller.py --logs_dir ~/logs/ --app ${APP} --workload ${WORKLOAD} --duration ${TIME} --cert_type gradient --delta ${DELTA} --eta ${ETA} --reward_type ${REWARD_TYPE} ${USE_SHIELD} > ~/out/controller.out 2>&1
   \""
 elif [[ $EXP_TYPE == "atplusplus" ]]; then
   echo "Starting autothrottle++ controller"
@@ -81,7 +81,7 @@ elif [[ $EXP_TYPE == "atplusplus" ]]; then
     rm -rf ~/logs/* &&
     python reset_allocations.py --app ${APP} &&
     sleep 60 &&
-    python controller.py --logs_dir ~/logs/ --app ${APP} --workload ${WORKLOAD} --cert_type latency --delta ${DELTA} --eta ${ETA} --reward_type sigmoid > ~/out/controller.out 2>&1
+    python controller.py --logs_dir ~/logs/ --app ${APP} --workload ${WORKLOAD} --duration ${TIME} --cert_type latency --delta ${DELTA} --eta ${ETA} --reward_type sigmoid > ~/out/controller.out 2>&1
   \""
 elif [[ $EXP_TYPE == "autothrottle" ]]; then
   echo "Starting vanilla autothrottle controller -- values of delta and eta will be ignored"
@@ -90,7 +90,7 @@ elif [[ $EXP_TYPE == "autothrottle" ]]; then
     rm -rf ~/logs/* &&
     python reset_allocations.py --app ${APP} &&
     sleep 60 &&
-    python controller.py --logs_dir ~/logs/ --app ${APP} --workload ${WORKLOAD} > ~/out/controller.out 2>&1
+    python controller.py --logs_dir ~/logs/ --app ${APP} --workload ${WORKLOAD} --duration ${TIME} > ~/out/controller.out 2>&1
   \""
 else
   echo "Experiment type not recognized as a controller -- skipping controller start"
@@ -134,6 +134,11 @@ echo "Running the workload on client node $CLIENT_NODE"
 if [[ $WORKLOAD == *"rps"* ]]; then
   echo "Using traces file for workload"
   WORKLOAD="~/scripts/deployment/production/traces/${WORKLOAD}.txt"
+elif [[ $WORKLOAD == "alibaba" ]]; then
+  echo "Replaying the first ${TIME}s of the app's Alibaba traces"
+  # client/alibaba.py takes its run time from this file's length (one line per second).
+  ssh -o StrictHostKeyChecking=no $CLIENT_NODE "yes 1 | head -n ${TIME} > ~/client/alibaba_seconds.txt"
+  WORKLOAD="~/client/alibaba_seconds.txt"
 else
   echo "Using a fixed workload"
 fi
