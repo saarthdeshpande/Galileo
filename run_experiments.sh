@@ -5,7 +5,7 @@
 #   ./run_experiments.sh 6h OB          # just one app (or several: OB TS)
 #   CONTROLLER=autothrottle ./run_experiments.sh 6h
 #
-# Other knobs: SLO (P99 ms, default 300), DELTA and ETA (default 0.2 and 16).
+# The SLO is P95 latency <= 300 ms; change with PERCENTILE and SLO. Other knobs: DELTA and ETA (default 0.2 and 16).
 # Results go to results/<app>_<duration>_<controller>_<time>/.
 set -euo pipefail
 cd "$(dirname "$(readlink -f "$0")")"
@@ -15,7 +15,7 @@ shift
 APPS=("${@:-OB SN TS}")
 read -ra APPS <<< "${APPS[*]}"
 CONTROLLER=${CONTROLLER:-galileo-shield}
-SLO=${SLO:-300} DELTA=${DELTA:-0.2} ETA=${ETA:-16}
+SLO=${SLO:-300} PERCENTILE=${PERCENTILE:-95} DELTA=${DELTA:-0.2} ETA=${ETA:-16}
 
 die() { echo "ERROR: $*" >&2; exit 1; }
 
@@ -103,7 +103,7 @@ run_app() {
   done
   python controller-helpers/cgroup_agent.py $app || die "CPU caps don't work on this cluster (see above)"
 
-  echo ">>> $name: running $CONTROLLER for $DURATION (P99 SLO ${SLO} ms), until about $(date -d "+$((SECONDS_TO_RUN + 100)) seconds" +%H:%M)"
+  echo ">>> $name: running $CONTROLLER for $DURATION (SLO: P$PERCENTILE <= $SLO ms), until about $(date -d "+$((SECONDS_TO_RUN + 100)) seconds" +%H:%M)"
   rm -f controller-helpers/current_grads.pkl client/request.log
   # Three spare minutes, so the load outlasts the controller, which starts after it.
   seq $((SECONDS_TO_RUN + 180)) | sed 's/.*/1/' > "$out/seconds.txt"
@@ -113,7 +113,7 @@ run_app() {
   PIDS+=($load)
   sleep 5
   (cd autoscaler && HOME=$out exec setsid python controller.py --logs_dir "$out/logs" --app $app --workload alibaba --workload_ip 127.0.0.1 \
-    --duration $((SECONDS_TO_RUN + 60)) --slo "$SLO" "${CONTROLLER_ARGS[@]}") > "$out/controller.out" 2>&1 &
+    --duration $((SECONDS_TO_RUN + 60)) --slo "$SLO" --percentile "$PERCENTILE" "${CONTROLLER_ARGS[@]}") > "$out/controller.out" 2>&1 &
   local controller=$!
   PIDS+=($controller)
   if [[ $CONTROLLER == galileo-* ]]; then

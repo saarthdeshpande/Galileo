@@ -10,6 +10,9 @@ sys.path.append(str(helpers_path.resolve()))
 
 import common_utils
 
+# The latency percentile the SLO and certificates are about. Set by controller.py --percentile.
+PERCENTILE = 99
+
 
 def _bounded_optimizer_gamma_floc(bounds_dict, method="L-BFGS-B", options=None):
     """
@@ -167,41 +170,41 @@ def fit_gamma_distribution(samples, initial_guess=None, factors=None):
 def compute_gamma_certificates(samples, delta, alpha):
     # Fit a Gamma distribution to the chain samples.
     params = fit_gamma_distribution(samples)
-    chain_99p = stats.gamma(*params).ppf(0.99)
+    chain_tail = stats.gamma(*params).ppf(PERCENTILE / 100)
 
     # Perturbation to the params -- multiply each param by alpha * (1 + delta).
     perturbed_params = [alpha * (1 + delta) * param for param in params]
     # print(f"[INFO] Chain params: {params}, Perturbed: {perturbed_params}")
 
-    # Find the 99p latency for the perturbed params.
-    perturbed_chain_99p = stats.gamma(*perturbed_params).ppf(0.99)
+    # Find the tail latency for the perturbed params.
+    perturbed_chain_tail = stats.gamma(*perturbed_params).ppf(PERCENTILE / 100)
 
     # Log details.
-    sampled_99p = numpy.percentile(samples, 99)
+    sampled_tail = numpy.percentile(samples, PERCENTILE)
     print(
-        f"[INFO] 99p latency: fitted: {chain_99p}, perturbed: {perturbed_chain_99p}, sampled: {sampled_99p}"
+        f"[INFO] tail latency: fitted: {chain_tail}, perturbed: {perturbed_chain_tail}, sampled: {sampled_tail}"
     )
 
-    return params, chain_99p, perturbed_params, perturbed_chain_99p
+    return params, chain_tail, perturbed_params, perturbed_chain_tail
 
 
 def compute_weak_queueing_certificates(samples, delta):
     """
-    Fit a gamma distribution, perturb the parameters and compute the 99th percentile latency.
+    Fit a gamma distribution, perturb the parameters and compute the tail latency.
     Perturbation mechanism: change only the scale parameter of the gamma distribution (therefore, weak).
 
     Args:
         samples: The samples to fit the gamma distribution.
         delta: The perturbation factor.
     Returns:
-        tuple: (fitted params, 99p latency for fitted params,
-            perturbed params, 99p latency for perturbed params)
+        tuple: (fitted params, tail latency for fitted params,
+            perturbed params, tail latency for perturbed params)
     """
 
     # Fit a Gamma distribution to the chain samples.
     # Returns (shape, loc, scale) parameters.
     params = fit_gamma_distribution(samples)
-    chain_99p = stats.gamma(*params).ppf(0.99)
+    chain_tail = stats.gamma(*params).ppf(PERCENTILE / 100)
 
     # Compute the rate parameter (beta), and perturb it.
     # Worse latencies occur when the rate parameter decreases.
@@ -213,17 +216,17 @@ def compute_weak_queueing_certificates(samples, delta):
     perturbed_params = [params[0], params[1], 1 / perturbed_rate]
     # print(f"[INFO] Chain params: {params}, Perturbed: {perturbed_params}")
 
-    # Find the 99p latency for the perturbed params.
-    perturbed_chain_99p = stats.gamma(*perturbed_params).ppf(0.99)
-    # print(f"[INFO] 99th percentile latency for perturbed distribution: {perturbed_chain_99p}")
+    # Find the tail latency for the perturbed params.
+    perturbed_chain_tail = stats.gamma(*perturbed_params).ppf(PERCENTILE / 100)
+    # print(f"[INFO] tail latency for perturbed distribution: {perturbed_chain_tail}")
 
-    return params, chain_99p, perturbed_params, perturbed_chain_99p
+    return params, chain_tail, perturbed_params, perturbed_chain_tail
 
 
 def compute_gradient_certificates(samples, request_type, delta, grad_dict=None):
     """
     Fit a gamma distribution, and use the gradients to perturb the parameters.
-    Then compute the 99th percentile latency. If gradients not available, uses weak queueing certificates.
+    Then compute the tail latency. If gradients not available, uses weak queueing certificates.
 
     Args:
         samples: The samples to fit the gamma distribution.
@@ -232,13 +235,13 @@ def compute_gradient_certificates(samples, request_type, delta, grad_dict=None):
         grad_dict (optional): Dictionary of gradients for alpha and beta.
             If not provided, reads using utility function in common_utils.
     Returns:
-        tuple: (fitted params, 99p latency for fitted params, perturbed params, 99p latency for perturbed params)
+        tuple: (fitted params, tail latency for fitted params, perturbed params, tail latency for perturbed params)
     """
 
     # Fit a Gamma distribution to the chain samples.
     # Returns (shape, loc, scale) parameters.
     params = fit_gamma_distribution(samples)
-    chain_99p = numpy.percentile(samples, 99)
+    chain_tail = numpy.percentile(samples, PERCENTILE)
     curr_alpha = params[0]
     loc = params[1]
     curr_beta = params[2]
@@ -262,12 +265,12 @@ def compute_gradient_certificates(samples, request_type, delta, grad_dict=None):
     perturbed_params = [perturbed_alpha, loc, perturbed_beta]
     # print(f"[INFO] Original params: {params}, Perturbed: {perturbed_params}")
 
-    # Find the 99p latency for the perturbed params.
-    perturbed_chain_99p = stats.gamma(*perturbed_params).ppf(0.99)
-    # print(f"[INFO] 99th percentile latency for perturbed distribution: {perturbed_chain_99p}")
+    # Find the tail latency for the perturbed params.
+    perturbed_chain_tail = stats.gamma(*perturbed_params).ppf(PERCENTILE / 100)
+    # print(f"[INFO] tail latency for perturbed distribution: {perturbed_chain_tail}")
 
-    if numpy.isnan(perturbed_chain_99p) or perturbed_chain_99p < chain_99p:
-        print(f"[INFO] Certificates are not correct. Using the 99p latency.")
-        perturbed_chain_99p = chain_99p
+    if numpy.isnan(perturbed_chain_tail) or perturbed_chain_tail < chain_tail:
+        print(f"[INFO] Certificates are not correct. Using the tail latency.")
+        perturbed_chain_tail = chain_tail
 
-    return params, chain_99p, perturbed_params, perturbed_chain_99p
+    return params, chain_tail, perturbed_params, perturbed_chain_tail

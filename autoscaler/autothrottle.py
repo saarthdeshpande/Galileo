@@ -230,7 +230,7 @@ class AutothrottleController:
             if self.drop_samples:
                 self.drop_samples -= 1
             else:
-                latency = stats["_tower"]["p99_latency"]
+                latency = stats["_tower"]["tail_latency"]
                 allocation = stats["_tower"]["allocation"]
                 cert_reward = stats["_tower"]["cert_reward"]
                 if "penalty" in stats["_tower"]:

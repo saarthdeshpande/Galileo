@@ -95,10 +95,10 @@ def verify_and_propose_autoscale_action(
         )
 
         perturbed_params = [perturbed_alpha, curr_loc, perturbed_beta]
-        new_99p = stats.gamma(*perturbed_params).ppf(0.99)
+        new_tail = stats.gamma(*perturbed_params).ppf(certificates.PERCENTILE / 100)
 
         # If action is not robust -- update the throttle ratio map.
-        if new_99p > slo:
+        if new_tail > slo:
             # Find candidate services that have negative gradients for allocation.
             # Increase their throttle ratios one-by-one.
             candidate_services = []

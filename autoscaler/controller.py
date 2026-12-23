@@ -39,9 +39,11 @@ parser.add_argument("--reward_type", type=str, default="normalized")
 parser.add_argument("--delta", type=float, default=0.1)
 parser.add_argument("--eta", type=float, default=2)
 parser.add_argument("--duration", type=int, default=3600)  # seconds
-parser.add_argument("--slo", type=int, default=100)  # P99, milliseconds
+parser.add_argument("--slo", type=int, default=100)  # milliseconds
+parser.add_argument("--percentile", type=float, default=99)  # the SLO is on this latency percentile
 
 args = parser.parse_args()
+certificates.PERCENTILE = args.percentile
 logs_path = args.logs_dir
 app = args.app
 workload = args.workload
@@ -155,7 +157,7 @@ stats = {
     "_tower": {
         "rps": raw_state[0],
         "allocation": raw_state[1],
-        "p99_latency": 0,
+        "tail_latency": 0,
         "cert_reward": 0,
     }
 }
@@ -234,14 +236,14 @@ while curr_time - start_time < args.duration:
             continue
 
         type_latency_50p = float(numpy.percentile(type_latencies[index], 50))
-        type_latency_99p = float(numpy.percentile(type_latencies[index], 99))
+        type_latency_tail = float(numpy.percentile(type_latencies[index], args.percentile))
 
         # Compute certificates for the request type.
         if use_certificates:
             if len(type_latencies[index]) > 10:
                 try:
                     if cert_type == "gradient":
-                        _, fitted_99p, _, cert = (
+                        _, fitted_tail, _, cert = (
                             certificates.compute_gradient_certificates(
                                 type_latencies[index],
                                 request_types["by_type"][index],
@@ -250,32 +252,32 @@ while curr_time - start_time < args.duration:
                             )
                         )
                     elif cert_type == "weak":
-                        _, fitted_99p, _, cert = (
+                        _, fitted_tail, _, cert = (
                             certificates.compute_weak_queueing_certificates(
                                 type_latencies[index], args.delta
                             )
                         )
                     elif cert_type == "latency":
-                        cert = numpy.percentile(type_latencies[index], 99)
+                        cert = numpy.percentile(type_latencies[index], args.percentile)
                     elif cert_type == "factor":
-                        cert = 2 * numpy.percentile(type_latencies[index], 99)
+                        cert = 2 * numpy.percentile(type_latencies[index], args.percentile)
                 except Exception as e:
                     print(f"Certificate computation exception: {str(e)} {type(e)}")
-                    # If certificate is NaN, use the 99th percentile latency.
-                    cert = numpy.percentile(type_latencies[index], 99)
+                    # If certificate is NaN, use the tail latency.
+                    cert = numpy.percentile(type_latencies[index], args.percentile)
 
                     # Print the traceback for debugging.
                     traceback.print_exc()
 
                 new_certs[index] = cert.item()
             else:
-                # Continue using the last certificate -- if certificate doesn't exist, use the 99p latency.
+                # Continue using the last certificate -- if certificate doesn't exist, use the tail latency.
                 if len(certs) > 0:
                     new_certs[index] = certs[index]
                 else:
-                    new_certs[index] = type_latency_99p
+                    new_certs[index] = type_latency_tail
 
-        latencies.append((type_latency_50p, type_latency_99p))
+        latencies.append((type_latency_50p, type_latency_tail))
 
         # Compute the total requests and SLO violations.
         total_requests[index] += num_requests
@@ -291,13 +293,13 @@ while curr_time - start_time < args.duration:
             workload.append(len(type_latencies[index]) / period)
 
     # Construct the stats dictionary.
-    # Autothrottle controller uses average RPS, 99th percentile latency and allocation.
+    # Autothrottle controller uses average RPS, tail latency and allocation.
     rps = sum(workload)
     allocation = sum(allocations.values()) / len(allocations)
-    p99_latency = sum([latency[1] for latency in latencies]) / len(latencies)
+    tail_latency = sum([latency[1] for latency in latencies]) / len(latencies)
     stats["_tower"]["rps"] = rps
     stats["_tower"]["allocation"] = allocation
-    stats["_tower"]["p99_latency"] = p99_latency
+    stats["_tower"]["tail_latency"] = tail_latency
 
     # If shield was activated, add a penalty for the tower.
     if shield_activated:
