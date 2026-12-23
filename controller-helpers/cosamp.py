@@ -54,7 +54,8 @@ def cosamp(Phi, u, K, tol, maxiterations):
 #        target = np.sort(y)[::-1][2*K]
 #        Omega = [i for (i, val) in enumerate(y)
 #                 if val > target and val > num_precision]
-        Omega = np.argpartition(-abs(y), 2*K)
+        # Keep everything when there are fewer than 2*K (or K) entries, as with TeaStore's 7 services.
+        Omega = np.argpartition(-abs(y), 2*K) if 2*K < len(y) else np.arange(len(y))
         Omega = Omega[:2*K]
         Omega = Omega[abs(y[Omega]) > num_precision]
         
@@ -62,7 +63,7 @@ def cosamp(Phi, u, K, tol, maxiterations):
         T = T.astype(int)
         b ,_ ,_ ,_ = la.lstsq(Phi[:,T], u, rcond=None)
         
-        Kgoodindices = np.argpartition(-abs(b), K)
+        Kgoodindices = np.argpartition(-abs(b), K) if K < len(b) else np.arange(len(b))
         Kgoodindices = Kgoodindices[:K]
         Kgoodindices = Kgoodindices[abs(b[Kgoodindices]) > num_precision]
         

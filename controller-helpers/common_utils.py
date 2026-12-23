@@ -2,6 +2,7 @@
 Common utility functions that can be used across different modules.
 """
 
+import os
 import sys
 import time
 import pickle
@@ -211,3 +212,13 @@ def write_current_grads(grads):
                 pickle.dump(grads, f)
     except filelock.Timeout as e:
         raise e
+
+
+# Under run_experiments.sh, reach the nodes' cgroups through the cgroup-agent
+# DaemonSet instead of the ssh-based utils/*.sh scripts.
+if os.environ.get("GALILEO_CGROUP_AGENT"):
+    from cgroup_agent import (  # noqa: E402,F811
+        change_resource_allocation,
+        get_current_alloc,
+        get_service_stats,
+    )

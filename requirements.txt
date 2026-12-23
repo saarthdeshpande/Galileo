@@ -1,0 +1,13 @@
+# For run_experiments.sh (Python 3.10+)
+Faker==40.83.0
+filelock==4.1.0
+grpcio==1.86.1
+grpcio-tools==1.48.2
+gym==0.26.2
+locust==2.46.0
+numpy==2.2.6
+protobuf==3.20.1
+psutil==7.2.2
+requests==2.34.2
+scipy==1.15.3
+vowpalwabbit==9.11.9

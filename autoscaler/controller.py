@@ -39,6 +39,7 @@ parser.add_argument("--reward_type", type=str, default="normalized")
 parser.add_argument("--delta", type=float, default=0.1)
 parser.add_argument("--eta", type=float, default=2)
 parser.add_argument("--duration", type=int, default=3600)  # seconds
+parser.add_argument("--slo", type=int, default=100)  # P99, milliseconds
 
 args = parser.parse_args()
 logs_path = args.logs_dir
@@ -118,7 +119,7 @@ environment = env.AutothrottleEnv(
 raw_state, _ = environment.reset()
 
 # TODO: Use different SLOs for different request types.
-slo = 100
+slo = args.slo
 
 # Hyperparameters for the controller.
 tower_targets = [

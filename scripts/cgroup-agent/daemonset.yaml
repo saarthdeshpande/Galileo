@@ -1,0 +1,28 @@
+# Not on the host network: only reachable from inside the cluster.
+apiVersion: apps/v1
+kind: DaemonSet
+metadata:
+  name: galileo-cgroup-agent
+  namespace: kube-system
+spec:
+  selector:
+    matchLabels: {app: galileo-cgroup-agent}
+  template:
+    metadata:
+      labels: {app: galileo-cgroup-agent}
+    spec:
+      tolerations: [{operator: Exists}]
+      terminationGracePeriodSeconds: 1
+      containers:
+      - name: agent
+        image: python:3.12-alpine
+        command: [python, -u, /agent/agent.py]
+        env: [{name: CGROUP_ROOT, value: /host-cgroup}]
+        securityContext: {privileged: true}
+        readinessProbe: {tcpSocket: {port: 8080}}
+        volumeMounts:
+        - {name: cgroup, mountPath: /host-cgroup}
+        - {name: code, mountPath: /agent}
+      volumes:
+      - {name: cgroup, hostPath: {path: /sys/fs/cgroup, type: Directory}}
+      - {name: code, configMap: {name: galileo-cgroup-agent}}
