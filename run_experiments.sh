@@ -6,7 +6,7 @@
 #   CONTROLLER=autothrottle ./run_experiments.sh 6h
 #
 # The SLO is P95 latency <= 300 ms; change with PERCENTILE and SLO. Other knobs: DELTA and ETA (default 0.2 and 16).
-# Results go to results/<app>_<duration>_<controller>_<time>/.
+# Results go to results/<app>_<duration>_<controller>_<time>/; run data_process.py there for the usual CSV.
 set -euo pipefail
 cd "$(dirname "$(readlink -f "$0")")"
 
@@ -31,19 +31,19 @@ esac
 
 export KUBECONFIG=${KUBECONFIG:-$HOME/.kube/config}
 kubectl get nodes > /dev/null || die "kubectl can't reach the cluster; run this on the control-plane node"
+kubectl get --raw /apis/metrics.k8s.io/v1beta1/nodes > /dev/null || die "metrics-server is not working; CPU and memory usage need it"
 NODE_IP=$(kubectl get nodes -l node-role.kubernetes.io/control-plane \
   -o jsonpath='{.items[0].status.addresses[?(@.type=="InternalIP")].address}')
 
 exec 9> .venv.lock
 flock 9  # runs started together: one installs, the others wait
-if [[ ! -e venv/.ready ]]; then
-  echo ">>> Installing Python dependencies (first run only)"
+if [[ requirements.txt -nt venv/.ready ]]; then
+  echo ">>> Installing Python dependencies (first run, or after they change)"
   # An activated venv can hold a "python3.10" that is really another version, so check.
   PYTHON=""
   for p in $(type -ap python3.10); do
     if [[ $("$p" -V 2>&1) == "Python 3.10."* ]]; then PYTHON=$p; break; fi
   done
-  rm -rf venv
   "${PYTHON:-python3.10-not-found}" -m venv venv || die "install Python 3.10 first: sudo apt install -y python3.10 python3.10-venv"
   venv/bin/pip install -q -r requirements.txt
   touch venv/.ready
@@ -79,7 +79,7 @@ run_app() {
   export COLLECTOR_PORT=5006$n LOCUST_MASTER_BIND_PORT=556$n LOCUST_MASTER_NODE_PORT=556$n LOCUST_LOG_SOCK=/tmp/locust_log_$app.sock
   kubectl create namespace galileo-$app > /dev/null || die "$name is already running, or a killed run left it behind: kubectl delete namespace galileo-$app"
   export NAMESPACE=galileo-$app
-  mkdir -p "$out/logs"
+  mkdir -p "$out/logs" "$out/cpu_memory_"
   echo ">>> $name: deploying (results: $out)"
   # Galileo keeps its working files next to its code, so each run gets a copy.
   mkdir "$out/code"
@@ -104,10 +104,14 @@ run_app() {
   # Three spare minutes, so the load outlasts the controller, which starts after it.
   seq $((SECONDS_TO_RUN + 180)) | sed 's/.*/1/' > "$out/seconds.txt"
   # HOME: Galileo writes to ~/logs. One locust worker, like our other runs.
-  (cd "$out/code/client" && HOME=$out APP=$app exec setsid python execute_workload.py "$out" locust_alibaba.py "$url" 1 1 "$out/seconds.txt" 0 0 1) > "$out/workload.out" 2>&1 &
+  (cd "$out/code/client" && HOME=$out APP=$app METRICS_DIR=$out/cpu_memory_ exec setsid python execute_workload.py "$out" locust_alibaba.py "$url" 1 1 "$out/seconds.txt" 0 0 1) > "$out/workload.out" 2>&1 &
   local load=$!
   PIDS+=($load)
+  (cd "$out" && exec setsid python code/controller-helpers/data_collector.py $app $SECONDS_TO_RUN) > "$out/collector.out" 2>&1 &
+  local collector=$!
+  PIDS+=($collector)
   sleep 5
+  kill -0 $collector 2> /dev/null || die "the metrics collector died: $out/collector.out"
   (cd "$out/code/autoscaler" && HOME=$out exec setsid python controller.py --logs_dir "$out/logs" --app $app --workload alibaba --workload_ip 127.0.0.1 \
     --duration $((SECONDS_TO_RUN + 60)) --slo "$SLO" --percentile "$PERCENTILE" "${CONTROLLER_ARGS[@]}") > "$out/controller.out" 2>&1 &
   local controller=$!
@@ -130,8 +134,10 @@ run_app() {
     sleep 5
   done
   wait $controller || die "the controller failed: $out/controller.out"
+  wait $collector || echo "WARNING: the metrics collector failed: $out/collector.out" >&2
   stop_app
   gzip -c "$out/code/client/request.log" > "$out/request.log.gz"
+  sed -i "$((SECONDS_TO_RUN / 15 + 1)),\$d" "$out/cpu_memory_/rps.txt"  # the load ran a little longer than the collector
   rm -rf "$out/code"
   echo ">>> $name: done"
 }

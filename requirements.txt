@@ -4,6 +4,7 @@ filelock==4.1.0
 grpcio==1.86.1
 grpcio-tools==1.48.2
 gym==0.26.2
+kubernetes==37.0.3
 locust==2.46.0
 numpy==2.2.6
 protobuf==3.20.1

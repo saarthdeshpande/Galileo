@@ -8,6 +8,7 @@ import json
 import logging
 import os
 import socket
+import sys
 import threading
 import time
 from pathlib import Path
@@ -78,7 +79,9 @@ spec = importlib.util.spec_from_file_location("app_locustfile", str(here / "locu
 module = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(module)
 module.glob = SimpleNamespace(glob=lambda pattern: glob.glob(str(here / pattern)))  # this app's CSVs, from any cwd
-module.periodic_rps_writer = lambda: None  # the parent project's logging; would write into our rps.txt
+if "--worker" in sys.argv:
+    module.periodic_rps_writer = lambda: None  # only the master has the full stats
+events.init_command_line_parser.add_listener(lambda parser: parser.set_defaults(dir=os.environ["METRICS_DIR"]))
 seconds = len(Path("rps.txt").read_text().splitlines())
 
 
