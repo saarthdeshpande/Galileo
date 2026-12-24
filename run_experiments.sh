@@ -25,9 +25,8 @@ SECONDS_TO_RUN=$((BASH_REMATCH[1] * UNIT))
 for app in "${APPS[@]}"; do [[ $app =~ ^(OB|SN|TS)$ ]] || die "unknown app $app (use OB, SN or TS)"; done
 case $CONTROLLER in
   galileo-shield) CONTROLLER_ARGS=(--cert_type gradient --delta "$DELTA" --eta "$ETA" --reward_type sigmoid --use_shield) ;;
-  galileo-sigmoid) CONTROLLER_ARGS=(--cert_type gradient --delta "$DELTA" --eta "$ETA" --reward_type sigmoid) ;;
   autothrottle) CONTROLLER_ARGS=(--reward_type scaled) ;;
-  *) die "unknown CONTROLLER $CONTROLLER (use galileo-shield, galileo-sigmoid or autothrottle)" ;;
+  *) die "unknown CONTROLLER $CONTROLLER (use galileo-shield or autothrottle)" ;;
 esac
 
 export KUBECONFIG=${KUBECONFIG:-$HOME/.kube/config}
@@ -108,7 +107,7 @@ run_app() {
   # Three spare minutes, so the load outlasts the controller, which starts after it.
   seq $((SECONDS_TO_RUN + 180)) | sed 's/.*/1/' > "$out/seconds.txt"
   # HOME: Galileo writes to ~/logs. One locust worker, like our other runs.
-  (cd client && HOME=$out exec setsid python execute_workload.py "$out" locust_$app.py "http://$NODE_IP:32000" 1 1 "$out/seconds.txt" 0 0 1) > "$out/workload.out" 2>&1 &
+  (cd client && HOME=$out APP=$app exec setsid python execute_workload.py "$out" locust_alibaba.py "http://$NODE_IP:32000" 1 1 "$out/seconds.txt" 0 0 1) > "$out/workload.out" 2>&1 &
   local load=$!
   PIDS+=($load)
   sleep 5
@@ -116,7 +115,7 @@ run_app() {
     --duration $((SECONDS_TO_RUN + 60)) --slo "$SLO" --percentile "$PERCENTILE" "${CONTROLLER_ARGS[@]}") > "$out/controller.out" 2>&1 &
   local controller=$!
   PIDS+=($controller)
-  if [[ $CONTROLLER == galileo-* ]]; then
+  if [[ $CONTROLLER == galileo-shield ]]; then
     (cd controller-helpers && HOME=$out exec setsid python perturber.py --app $app --workload_ip 127.0.0.1) > "$out/perturber.out" 2>&1 &
     local perturber=$!
     PIDS+=($perturber)

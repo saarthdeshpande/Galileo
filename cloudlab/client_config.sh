@@ -59,13 +59,13 @@ for i in "${!HOSTS[@]}"; do
     sudo apt install -y clang llvm gcc-multilib libelf-dev libpcap-dev libssl-dev build-essential &&
     
     pushd scripts/deployment &&
-    { cp -r /proj/wisr-PG0/galileo/traces . || true; } &&
+    cp -r /proj/wisr-PG0/galileo/traces . &&
     popd &&
 
     curl https://bootstrap.pypa.io/pip/3.6/get-pip.py -o get-pip.py &&
     python3 get-pip.py &&
     python3 -m pip install psutil asyncio aiohttp &&
-    python3 -m pip install locust faker &&
+    python3 -m pip install locust &&
     python3 -m pip install numpy &&
     python3 -m pip install --upgrade 'protobuf<=3.20.1' &&
     python3 -m pip install --upgrade 'grpcio-tools<=1.49.0' &&

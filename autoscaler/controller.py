@@ -98,8 +98,7 @@ match app:
             "user-service",
             "user-timeline-service",
         }
-    # As for reservation/social, target1 holds the stateless services and
-    # target2 the datastores. Provisional: not yet calibrated by measurement.
+    # target2 is the datastores, as above. Not calibrated by measurement.
     case "boutique":
         appl_graph = appl_graphs.online_boutique
         target1components = set(appl_graph["services"]) - {"redis-cart"}
@@ -157,7 +156,7 @@ stats = {
     "_tower": {
         "rps": raw_state[0],
         "allocation": raw_state[1],
-        "tail_latency": 0,
+        "p99_latency": 0,
         "cert_reward": 0,
     }
 }
@@ -175,7 +174,7 @@ last_log_time = curr_time
 total_requests = [0] * num_types
 total_violations = [0] * num_types
 
-# Run for as long as the workload (an hour by default).
+# Run for an hour (since the workload is for an hour).
 if use_certificates:
     print(f"Starting the galileo controller with reward type: {args.reward_type}")
 
@@ -236,14 +235,14 @@ while curr_time - start_time < args.duration:
             continue
 
         type_latency_50p = float(numpy.percentile(type_latencies[index], 50))
-        type_latency_tail = float(numpy.percentile(type_latencies[index], args.percentile))
+        type_latency_99p = float(numpy.percentile(type_latencies[index], args.percentile))
 
         # Compute certificates for the request type.
         if use_certificates:
             if len(type_latencies[index]) > 10:
                 try:
                     if cert_type == "gradient":
-                        _, fitted_tail, _, cert = (
+                        _, fitted_99p, _, cert = (
                             certificates.compute_gradient_certificates(
                                 type_latencies[index],
                                 request_types["by_type"][index],
@@ -252,7 +251,7 @@ while curr_time - start_time < args.duration:
                             )
                         )
                     elif cert_type == "weak":
-                        _, fitted_tail, _, cert = (
+                        _, fitted_99p, _, cert = (
                             certificates.compute_weak_queueing_certificates(
                                 type_latencies[index], args.delta
                             )
@@ -263,7 +262,7 @@ while curr_time - start_time < args.duration:
                         cert = 2 * numpy.percentile(type_latencies[index], args.percentile)
                 except Exception as e:
                     print(f"Certificate computation exception: {str(e)} {type(e)}")
-                    # If certificate is NaN, use the tail latency.
+                    # If certificate is NaN, use the 99th percentile latency.
                     cert = numpy.percentile(type_latencies[index], args.percentile)
 
                     # Print the traceback for debugging.
@@ -271,13 +270,13 @@ while curr_time - start_time < args.duration:
 
                 new_certs[index] = cert.item()
             else:
-                # Continue using the last certificate -- if certificate doesn't exist, use the tail latency.
+                # Continue using the last certificate -- if certificate doesn't exist, use the 99p latency.
                 if len(certs) > 0:
                     new_certs[index] = certs[index]
                 else:
-                    new_certs[index] = type_latency_tail
+                    new_certs[index] = type_latency_99p
 
-        latencies.append((type_latency_50p, type_latency_tail))
+        latencies.append((type_latency_50p, type_latency_99p))
 
         # Compute the total requests and SLO violations.
         total_requests[index] += num_requests
@@ -293,13 +292,13 @@ while curr_time - start_time < args.duration:
             workload.append(len(type_latencies[index]) / period)
 
     # Construct the stats dictionary.
-    # Autothrottle controller uses average RPS, tail latency and allocation.
+    # Autothrottle controller uses average RPS, 99th percentile latency and allocation.
     rps = sum(workload)
     allocation = sum(allocations.values()) / len(allocations)
-    tail_latency = sum([latency[1] for latency in latencies]) / len(latencies)
+    p99_latency = sum([latency[1] for latency in latencies]) / len(latencies)
     stats["_tower"]["rps"] = rps
     stats["_tower"]["allocation"] = allocation
-    stats["_tower"]["tail_latency"] = tail_latency
+    stats["_tower"]["p99_latency"] = p99_latency
 
     # If shield was activated, add a penalty for the tower.
     if shield_activated:
