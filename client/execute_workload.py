@@ -44,7 +44,7 @@ class LatencyCollectorServicer(collector_pb2_grpc.LatencyCollectorServicer):
         self.eviction_thread.start()
 
     def listen_unix_socket(self):
-        sock_path = "/tmp/locust_log.sock"
+        sock_path = os.environ.get("LOCUST_LOG_SOCK", "/tmp/locust_log.sock")
         if os.path.exists(sock_path):
             os.remove(sock_path)
 
@@ -227,7 +227,7 @@ def serve(logfile):
     collector_pb2_grpc.add_LatencyCollectorServicer_to_server(
         latency_collector, grpc_server
     )
-    grpc_server.add_insecure_port("[::]:50051")
+    grpc_server.add_insecure_port(f"[::]:{os.environ.get('COLLECTOR_PORT', 50051)}")
     grpc_server.start()
 
     completion_event.wait()

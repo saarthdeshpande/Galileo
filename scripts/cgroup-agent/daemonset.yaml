@@ -3,7 +3,6 @@ apiVersion: apps/v1
 kind: DaemonSet
 metadata:
   name: galileo-cgroup-agent
-  namespace: kube-system
 spec:
   selector:
     matchLabels: {app: galileo-cgroup-agent}

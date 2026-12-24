@@ -3,6 +3,7 @@ Implementation for a gym environment for the autothrottle controller.
 """
 
 import gym
+import os
 import sys
 import grpc
 import time
@@ -52,7 +53,7 @@ class AutothrottleEnv(gym.Env):
 
         # Initialize the gRPC client to collect latency from the locust workload executor.
         if not use_samples:
-            channel = grpc.insecure_channel(f"{workload_ip}:50051")
+            channel = grpc.insecure_channel(f"{workload_ip}:{os.environ.get('COLLECTOR_PORT', 50051)}")
             self.stub = collector_pb2_grpc.LatencyCollectorStub(channel)
             self.last_query_time = time.time()
 

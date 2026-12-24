@@ -3,6 +3,7 @@
     python cgroup_agent.py <app>    checks that every service's CPU can be read and capped
 """
 import json
+import os
 import subprocess
 import sys
 import threading
@@ -20,7 +21,7 @@ _refreshed = float("-inf")
 
 
 def _pods(*args):
-    return json.loads(subprocess.check_output(["kubectl", "get", "pods", "-o", "json", *args], timeout=30))["items"]
+    return json.loads(subprocess.check_output(["kubectl", "get", "pods", "-n", os.environ["NAMESPACE"], "-o", "json", *args], timeout=30))["items"]
 
 
 def _pod_urls(service):
@@ -29,10 +30,10 @@ def _pod_urls(service):
     with _lock:
         if time.monotonic() - _refreshed > REFRESH:
             agents = {p["spec"]["nodeName"]: p["status"]["podIP"]
-                      for p in _pods("-n", "kube-system", "-l", "app=galileo-cgroup-agent")
+                      for p in _pods("-l", "app=galileo-cgroup-agent")
                       if p["status"].get("podIP")}
             urls = {}
-            for p in _pods("-n", "default"):
+            for p in _pods():
                 owner = p["metadata"].get("ownerReferences", [{}])[0].get("name", "")
                 if p["status"].get("phase") == "Running" and "deletionTimestamp" not in p["metadata"]:
                     urls.setdefault(owner.rsplit("-", 1)[0], []).append(

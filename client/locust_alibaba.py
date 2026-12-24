@@ -46,7 +46,7 @@ def connect(environment, **kwargs):
     for _ in range(20):
         try:
             s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-            s.connect("/tmp/locust_log.sock")
+            s.connect(os.environ["LOCUST_LOG_SOCK"])
             sock = s
             return
         except OSError as e:

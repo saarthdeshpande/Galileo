@@ -2,7 +2,7 @@
 # Run Galileo on an existing kubeadm cluster, from its control-plane node:
 #
 #   ./run_experiments.sh 6h             # OB, then SN, then TS: first 6h of the Alibaba trace each
-#   ./run_experiments.sh 6h OB          # just one app (or several: OB TS)
+#   ./run_experiments.sh 6h OB          # just one app; OB, SN and TS can run at the same time, one per terminal
 #   CONTROLLER=autothrottle ./run_experiments.sh 6h
 #
 # The SLO is P95 latency <= 300 ms; change with PERCENTILE and SLO. Other knobs: DELTA and ETA (default 0.2 and 16).
@@ -31,12 +31,11 @@ esac
 
 export KUBECONFIG=${KUBECONFIG:-$HOME/.kube/config}
 kubectl get nodes > /dev/null || die "kubectl can't reach the cluster; run this on the control-plane node"
-LEFTOVER=$(kubectl get deployments,hpa -o name; kubectl get vpa -o name 2> /dev/null || true)
-[[ -z $LEFTOVER ]] || die "the default namespace is in use; delete these first:"$'\n'"$LEFTOVER"
-! (exec 3<> /dev/tcp/127.0.0.1/50051) 2> /dev/null || die "port 50051 is in use (another Galileo run?)"
 NODE_IP=$(kubectl get nodes -l node-role.kubernetes.io/control-plane \
   -o jsonpath='{.items[0].status.addresses[?(@.type=="InternalIP")].address}')
 
+exec 9> .venv.lock
+flock 9  # runs started together: one installs, the others wait
 if [[ ! -e venv/.ready ]]; then
   echo ">>> Installing Python dependencies (first run only)"
   # An activated venv can hold a "python3.10" that is really another version, so check.
@@ -50,11 +49,9 @@ if [[ ! -e venv/.ready ]]; then
   touch venv/.ready
 fi
 export PATH=$PWD/venv/bin:$PATH PYTHONUNBUFFERED=1 PYTHONWARNINGS=ignore GALILEO_CGROUP_AGENT=1
-for d in client controller-helpers; do
-  (cd $d && python -m grpc_tools.protoc -I=. --python_out=. --grpc_python_out=. protos/collector.proto)
-done
+exec 9>&-
 
-PIDS=() MANIFEST=""
+PIDS=() NAMESPACE=""
 stop_app() {
   local pid i
   for pid in "${PIDS[@]}"; do kill -- "-$pid" 2> /dev/null || true; done
@@ -63,60 +60,60 @@ stop_app() {
     kill -9 -- "-$pid" 2> /dev/null || true
   done
   PIDS=()
-  [[ -z $MANIFEST ]] || { echo ">>> Deleting the app"; kubectl delete -f "$MANIFEST" --ignore-not-found > /dev/null || true; }
-  MANIFEST=""
+  [[ -z $NAMESPACE ]] || { echo ">>> Deleting the app"; kubectl delete namespace "$NAMESPACE" > /dev/null || true; }
+  NAMESPACE=""
 }
-cleanup() {
-  trap - EXIT
-  stop_app
-  kubectl -n kube-system delete daemonset,configmap galileo-cgroup-agent --ignore-not-found > /dev/null || true
-}
-trap cleanup EXIT
+trap 'trap - EXIT; stop_app' EXIT
 trap 'exit 130' INT TERM HUP
 
-echo ">>> Starting the per-node CPU agent"
-kubectl -n kube-system create configmap galileo-cgroup-agent --from-file=scripts/cgroup-agent/agent.py \
-  --dry-run=client -o yaml | kubectl apply -f - > /dev/null
-kubectl apply -f scripts/cgroup-agent/daemonset.yaml > /dev/null
-kubectl -n kube-system rollout status daemonset galileo-cgroup-agent --timeout=5m > /dev/null || die "the CPU agent did not start"
-
 run_app() {
-  local name=$1 app settle path=/ out i
-  # Settling times match the data_collector.py of each app.
+  local name=$1 app settle path=/ out i n url
+  # Settling times match the data_collector.py of each app. n keeps the apps' ports apart.
   case $name in
-    OB) app=boutique settle=60 ;;
-    SN) app=social settle=60 ;;
-    TS) app=teastore settle=240 path=/tools.descartes.teastore.webui/ ;;
+    OB) app=boutique n=1 settle=60 ;;
+    SN) app=social n=2 settle=60 ;;
+    TS) app=teastore n=3 settle=240 path=/tools.descartes.teastore.webui/ ;;
   esac
-  out=$PWD/results/${name}_${DURATION}_${CONTROLLER}_$(date +%m%d-%H%M)
+  out=$PWD/results/${name}_${DURATION}_${CONTROLLER}_$(date +%m%d-%H%M%S)
+  url=http://$NODE_IP:3200$n
+  export COLLECTOR_PORT=5006$n LOCUST_MASTER_BIND_PORT=556$n LOCUST_MASTER_NODE_PORT=556$n LOCUST_LOG_SOCK=/tmp/locust_log_$app.sock
+  kubectl create namespace galileo-$app > /dev/null || die "$name is already running, or a killed run left it behind: kubectl delete namespace galileo-$app"
+  export NAMESPACE=galileo-$app
   mkdir -p "$out/logs"
   echo ">>> $name: deploying (results: $out)"
-  MANIFEST=$PWD/scripts/deployment/$app/manifest.yaml
-  kubectl apply -f "$MANIFEST" > /dev/null
-  kubectl wait --for=condition=Available deployment --all --timeout=15m > /dev/null || die "$name did not start"
+  # Galileo keeps its working files next to its code, so each run gets a copy.
+  mkdir "$out/code"
+  cp -r autoscaler client controller-helpers jaeger-collector "$out/code"
+  for i in client controller-helpers; do
+    (cd "$out/code/$i" && python -m grpc_tools.protoc -I=. --python_out=. --grpc_python_out=. protos/collector.proto)
+  done
+  kubectl -n $NAMESPACE create configmap galileo-cgroup-agent --from-file=scripts/cgroup-agent/agent.py > /dev/null
+  kubectl -n $NAMESPACE apply -f scripts/cgroup-agent/daemonset.yaml > /dev/null
+  sed "s/nodePort: 32000/nodePort: 3200$n/; s/\.default\.svc/.$NAMESPACE.svc/" scripts/deployment/$app/manifest.yaml | kubectl -n $NAMESPACE apply -f - > /dev/null
+  kubectl -n $NAMESPACE rollout status daemonset galileo-cgroup-agent --timeout=5m > /dev/null || die "the CPU agent did not start"
+  kubectl -n $NAMESPACE wait --for=condition=Available deployment --all --timeout=15m > /dev/null || die "$name did not start"
   sleep "${SETTLE:-$settle}"
   for i in {1..6}; do
-    ! curl -sf -o /dev/null --max-time 10 "http://$NODE_IP:32000$path" || break
-    [[ $i != 6 ]] || die "$name does not answer on http://$NODE_IP:32000$path"
+    ! curl -sf -o /dev/null --max-time 10 "$url$path" || break
+    [[ $i != 6 ]] || die "$name does not answer on $url$path"
     sleep 5
   done
-  python controller-helpers/cgroup_agent.py $app || die "CPU caps don't work on this cluster (see above)"
+  python "$out/code/controller-helpers/cgroup_agent.py" $app || die "CPU caps don't work on this cluster (see above)"
 
   echo ">>> $name: running $CONTROLLER for $DURATION (SLO: P$PERCENTILE <= $SLO ms), until about $(date -d "+$((SECONDS_TO_RUN + 100)) seconds" +%H:%M)"
-  rm -f controller-helpers/current_grads.pkl client/request.log
   # Three spare minutes, so the load outlasts the controller, which starts after it.
   seq $((SECONDS_TO_RUN + 180)) | sed 's/.*/1/' > "$out/seconds.txt"
   # HOME: Galileo writes to ~/logs. One locust worker, like our other runs.
-  (cd client && HOME=$out APP=$app exec setsid python execute_workload.py "$out" locust_alibaba.py "http://$NODE_IP:32000" 1 1 "$out/seconds.txt" 0 0 1) > "$out/workload.out" 2>&1 &
+  (cd "$out/code/client" && HOME=$out APP=$app exec setsid python execute_workload.py "$out" locust_alibaba.py "$url" 1 1 "$out/seconds.txt" 0 0 1) > "$out/workload.out" 2>&1 &
   local load=$!
   PIDS+=($load)
   sleep 5
-  (cd autoscaler && HOME=$out exec setsid python controller.py --logs_dir "$out/logs" --app $app --workload alibaba --workload_ip 127.0.0.1 \
+  (cd "$out/code/autoscaler" && HOME=$out exec setsid python controller.py --logs_dir "$out/logs" --app $app --workload alibaba --workload_ip 127.0.0.1 \
     --duration $((SECONDS_TO_RUN + 60)) --slo "$SLO" --percentile "$PERCENTILE" "${CONTROLLER_ARGS[@]}") > "$out/controller.out" 2>&1 &
   local controller=$!
   PIDS+=($controller)
   if [[ $CONTROLLER == galileo-shield ]]; then
-    (cd controller-helpers && HOME=$out exec setsid python perturber.py --app $app --workload_ip 127.0.0.1) > "$out/perturber.out" 2>&1 &
+    (cd "$out/code/controller-helpers" && HOME=$out exec setsid python perturber.py --app $app --workload_ip 127.0.0.1) > "$out/perturber.out" 2>&1 &
     local perturber=$!
     PIDS+=($perturber)
   fi
@@ -134,8 +131,8 @@ run_app() {
   done
   wait $controller || die "the controller failed: $out/controller.out"
   stop_app
-  gzip -c client/request.log > "$out/request.log.gz" && rm -f client/request.log
-  kubectl wait --for=delete pod --all --timeout=5m > /dev/null 2>&1 || true
+  gzip -c "$out/code/client/request.log" > "$out/request.log.gz"
+  rm -rf "$out/code"
   echo ">>> $name: done"
 }
 

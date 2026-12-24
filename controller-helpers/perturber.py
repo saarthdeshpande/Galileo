@@ -2,6 +2,7 @@
 Implementation of the perturber -- perturbs processing/arrival rates slightly to obtain gradients.
 """
 
+import os
 import sys
 import grpc
 import time
@@ -368,7 +369,7 @@ if __name__ == "__main__":
     request_types = appl_graph["request_types"]["by_type"]
 
     # Make a gRPC stub to collect the latencies.
-    channel = grpc.insecure_channel(f"{workload_ip}:50051")
+    channel = grpc.insecure_channel(f"{workload_ip}:{os.environ.get('COLLECTOR_PORT', 50051)}")
     stub = collector_pb2_grpc.LatencyCollectorStub(channel)
 
     # Sleep for the first 30 seconds to allow the workload to ramp up.
